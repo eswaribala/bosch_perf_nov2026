@@ -1,0 +1,47 @@
+{
+    "testCase":"Factory production Lifecycle",
+    "apis":[
+        {
+            "id":"1",
+            "name":"SAP SYNC",
+            "method":"POST",
+            "url":"http://localhost:8000/sap/sync",
+            "dependsOn":[],
+            "payload":{
+                "materialId":"1",
+                 "quantity":100
+            },
+            "expectedStatus":[200,201],
+            "extract":{
+                "orderId":"orderId"
+            }
+        },
+        {
+            "id":"2",
+            "name":"Get Order Details",
+            "method":"GET",
+            "url":"http://localhost:8000/production/order/{{orderId}}",
+            "dependsOn":["1"],
+            "payload":{
+                "orderId":"{{orderId}}",
+                "materialId":"1",
+                "quantity":100
+            },
+            "expectedStatus":[200,201],
+            "extract":{
+                "productionOrderId":"productionOrderId"
+            }
+        },
+        {
+            "id":"3",
+            "name":"Production Order Status Update",
+            "method":"PUT",
+            "url":"http://localhost:8000/production/order/{{productionOrderId}}/status",
+            "dependsOn":["2"],
+            "payload":{
+                "status":"COMPLETED"
+            },
+            "expectedStatus":[200,204]
+        }
+    ]
+}
