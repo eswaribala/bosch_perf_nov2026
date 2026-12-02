@@ -28,3 +28,28 @@ set "INFLUXDB_PASSWORD=<password>"
 curl -i -u taurus:%INFLUXDB_PASSWORD% -X POST "http://127.0.0.1:8086/write?db=performance" --data-binary "connection_test rps=10
 #test bzt 
 bzt config\baseline.yml -o "modules.influxdb-reporter.password=%INFLUXDB_PASSWORD%"
+
+#go to influx db data explorer select performance bucket and taurus measurement run query using script editor
+data = from(bucket: "performance")
+  |> range(
+      start: v.timeRangeStart,
+      stop: v.timeRangeStop)
+  |> filter(fn: (r) =>
+      r._measurement == "taurus" and
+      r._field == "pct95.0" and
+      r.transaction == "POST /factory/kpi" and
+      r.status == "all")
+  |> map(fn: (r) =>
+      ({r with _value: r._value * 1000.0}))
+ 
+actual = data
+  |> set(key: "_field", value: "Actual P95")
+ 
+sla = data
+  |> map(fn: (r) =>
+      ({r with _value: 500.0}))
+  |> set(key: "_field", value: "SLA Threshold")
+ 
+union(tables: [actual, sla])
+  |> yield(name: "P95 vs SLA"
+
