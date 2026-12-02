@@ -1,0 +1,36 @@
+execution:
+  - executor: locust
+    concurrency: 10
+    ramp-up: 5s
+    hold-for: 30s
+    scenario: factory
+scenarios:
+  factory:
+    default-address: http://127.0.0.1:8000
+    script: locustfile.py
+settings:
+  artifacts-dir: artifacts/%Y-%m-%d_%H-%M-%S
+  check-updates: false
+reporting:
+  - module: console
+  - module: final-stats
+    summary: true
+    percentiles: true
+    summary-labels: true
+  - module: passfail
+    criteria:
+      - 'p95>=500ms'
+      - 'fail>=1%'
+  - module: influxdb-reporter
+modules:
+  influxdb-reporter:
+    host: 127.0.0.1
+    port: 8086
+    database: performance
+    username: taurus
+    password: "${INFLUXDB_PASSWORD}"
+    summary: true
+    percentiles: true
+    send-data: true
+    send-interval: 5s
+    applications: factory
