@@ -1,0 +1,25 @@
+#login to influxdb
+create bucket name as performance
+copy bucket id
+
+#check influxdb health
+curl -i http://127.0.0.1:8086/health
+#access influxdb pod
+kubectl exec -it influxdb-influxdb2-0 -n influxdbns -- sh 
+#check influx version
+influx version
+#influx buckets
+influx bucket list
+#create database
+influx v1 dbrp create --db performance --rp autogen --bucket-id <bucketid> --default
+#create taurus username and password
+influx v1 auth create --username taurus --read-bucket <bucketid> --write-bucket <bucketid>
+#it will ask for password. assign new password
+
+#list dbs
+influx v1 dbrp list
+#exit from container
+exit
+#test bucket
+curl -i -u taurus -X POST "http://127.0.0.1:8086/write?db=performance" --data-binary "connection_test rps=10
+
