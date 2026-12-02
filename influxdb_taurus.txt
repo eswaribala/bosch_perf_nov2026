@@ -53,3 +53,13 @@ sla = data
 union(tables: [actual, sla])
   |> yield(name: "P95 vs SLA"
 
+=================================
+influxdb grafana
+from (bucket:"performance")
+|> range(
+  start: v.timeRangeStart,
+  stop: v.timeRangeStop
+)
+|> filter(fn: (r) => r._measurement == "taurus" and r._field == "meanAT" and r.transaction =="all"
+and r.status == "all")
+
