@@ -27,6 +27,7 @@ modules:
     host: 127.0.0.1
     port: 8086
     database: performance
+    measurement: taurus
     username: taurus
     password: "${INFLUXDB_PASSWORD}"
     summary: true
@@ -34,3 +35,4 @@ modules:
     send-data: true
     send-interval: 5s
     applications: factory
+
