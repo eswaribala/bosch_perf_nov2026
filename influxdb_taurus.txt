@@ -26,3 +26,5 @@ curl -i -u taurus -X POST "http://127.0.0.1:8086/write?db=performance" --data-bi
 #set password
 set "INFLUXDB_PASSWORD=<password>"
 curl -i -u taurus:%INFLUXDB_PASSWORD% -X POST "http://127.0.0.1:8086/write?db=performance" --data-binary "connection_test rps=10
+#test bzt 
+bzt config\baseline.yml -o "modules.influxdb-reporter.password=%INFLUXDB_PASSWORD%"
