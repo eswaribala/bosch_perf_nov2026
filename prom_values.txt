@@ -1,0 +1,17 @@
+factory-api:
+    enabled: true
+    job_name: factory-api
+    scrape_interval: 5s
+    metrics_path: /metrics
+    static_configs:
+      - targets:
+          - factory-api.perf-lab.svc.cluster.local:8000
+
+  perf-runner:
+    enabled: true
+    job_name: perf-runner
+    scrape_interval: 5s
+    metrics_path: /metrics
+    static_configs:
+      - targets:
+          - perf-runner.perf-lab.svc.cluster.local:9108
