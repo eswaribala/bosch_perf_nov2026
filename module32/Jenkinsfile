@@ -1,0 +1,33 @@
+pipeline {
+    agent { label 'windows-perf' }
+    options {
+        disableConcurrentBuilds()
+        timeout(time: 15, unit: 'MINUTES')
+        buildDiscarder(logRotator(daysToKeepStr: '90', numToKeepStr: '30', artifactDaysToKeepStr: '30', artifactNumToKeepStr: '15'))
+        skipDefaultCheckout()
+    }
+    triggers { cron('H 2 * * 1-5'); pollSCM('H/5 * * * *') }
+    parameters { choice(name: 'MODE', choices: ['normal', 'failure'], description: 'Deliberate failure demonstration') }
+    stages {
+        stage('Checkout') { steps { deleteDir(); checkout scm } }
+        stage('Environment') { steps {
+            bat 'py -3.12 -m venv .venv'
+            bat '.venv\Scripts\python.exe -m pip install -e .[dev]'
+        } }
+        stage('Unit checks') { steps { bat '.venv\Scripts\python.exe -m pytest -q' } }
+        stage('BDD performance gate') { steps {
+            withEnv(["LAB_MODE=${params.MODE}"]) {
+                bat 'call .venv\Scripts\activate.bat && python -m factory_ci.ci'
+            }
+        } }
+    }
+    post {
+        always {
+            archiveArtifacts artifacts: 'results/**/*', allowEmptyArchive: true, fingerprint: true
+            junit testResults: 'results/junit/*.xml', allowEmptyResults: true
+        }
+        success { echo 'Performance gate PASSED' }
+        failure { echo 'Performance gate or infrastructure FAILED; inspect artifacts and console' }
+        aborted { echo 'Execution aborted; do not promote' }
+    }
+}

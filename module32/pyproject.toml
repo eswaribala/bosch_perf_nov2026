@@ -1,0 +1,12 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+[project]
+name = "factory-ci-lab"
+version = "1.0.0"
+requires-python = ">=3.11,<3.14"
+dependencies = ["fastapi>=0.115,<1", "uvicorn>=0.30,<1", "behave>=1.2.6,<2", "bzt>=1.16,<2", "locust>=2.32,<3", "PyYAML>=6,<7"]
+[project.optional-dependencies]
+dev = ["pytest>=8,<9", "httpx>=0.27,<1"]
+[tool.setuptools.packages.find]
+where = ["src"]

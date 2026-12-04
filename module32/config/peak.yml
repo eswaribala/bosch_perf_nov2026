@@ -1,0 +1,20 @@
+execution:
+  - executor: locust
+    concurrency: 60
+    ramp-up: 10s
+    hold-for: 30s
+    scenario: factory
+scenarios:
+  factory:
+    default-address: http://127.0.0.1:8010
+    script: locustfile.py
+settings:
+  check-updates: false
+reporting:
+  - module: final-stats
+    summary: true
+    percentiles: true
+  - module: passfail
+    criteria:
+      - 'p95>=500ms, continue as failed'
+      - 'fail>=1%, continue as failed'
