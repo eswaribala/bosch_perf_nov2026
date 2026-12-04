@@ -41,11 +41,17 @@ pipeline {
         stage('Environment') {
             steps {
                 dir('module32') {
-                    bat 'py -3.12 -m venv .venv'
-
-                    bat '.venv\\Scripts\\python.exe -m pip install --upgrade pip'
-
-                    bat '.venv\\Scripts\\python.exe -m pip install -e ".[dev]"'
+                    bat '''
+                        py -3.12 -m venv .venv || exit /b 1
+                        call .venv\\Scripts\\activate.bat || exit /b 1
+                        python -m pip install --upgrade pip || exit /b 1
+                        python -m pip install -e ".[dev]" bzt locust || exit /b 1
+                        python -m pip check || exit /b 1
+                        where bzt || exit /b 1
+                        where locust || exit /b 1
+                        python -m pip show bzt locust || exit /b 1
+                        locust --version || exit /b 1
+                    '''
                 }
             }
         }
@@ -62,7 +68,13 @@ pipeline {
             steps {
                 dir('module32') {
                     withEnv(["LAB_MODE=${params.MODE}"]) {
-                        bat '.venv\\Scripts\\python.exe -m factory_ci.ci'
+                        bat '''
+                            call .venv\\Scripts\\activate.bat || exit /b 1
+                            where bzt || exit /b 1
+                            where locust || exit /b 1
+                            python -m factory_ci.ci
+                            exit /b %ERRORLEVEL%
+                        '''
                     }
                 }
             }
