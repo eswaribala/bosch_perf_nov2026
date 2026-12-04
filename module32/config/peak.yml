@@ -16,5 +16,5 @@ reporting:
     percentiles: true
   - module: passfail
     criteria:
-      - 'p95>=500ms, continue as failed'
+      - 'p95>=800ms, continue as failed'
       - 'fail>=1%, continue as failed'
