@@ -1,33 +1,94 @@
 pipeline {
-    agent { label 'windows-perf' }
+    agent {
+        label 'windows-perf'
+    }
+
     options {
+        skipDefaultCheckout(true)
         disableConcurrentBuilds()
+
         timeout(time: 15, unit: 'MINUTES')
-        buildDiscarder(logRotator(daysToKeepStr: '90', numToKeepStr: '30', artifactDaysToKeepStr: '30', artifactNumToKeepStr: '15'))
-        skipDefaultCheckout()
+
+        buildDiscarder(logRotator(
+            numToKeepStr: '30',
+            daysToKeepStr: '90',
+            artifactNumToKeepStr: '15',
+            artifactDaysToKeepStr: '30'
+        ))
     }
-    triggers { cron('H 2 * * 1-5'); pollSCM('H/5 * * * *') }
-    parameters { choice(name: 'MODE', choices: ['normal', 'failure'], description: 'Deliberate failure demonstration') }
+
+    parameters {
+        choice(
+            name: 'MODE',
+            choices: ['normal', 'failure'],
+            description: 'Performance test mode'
+        )
+    }
+
+    triggers {
+        cron('H 2 * * 1-5')
+        pollSCM('H/5 * * * *')
+    }
+
     stages {
-        stage('Checkout') { steps { deleteDir(); checkout scm } }
-        stage('Environment') { steps {
-            bat 'py -3.12 -m venv .venv'
-            bat '.venv\Scripts\python.exe -m pip install -e .[dev]'
-        } }
-        stage('Unit checks') { steps { bat '.venv\Scripts\python.exe -m pytest -q' } }
-        stage('BDD performance gate') { steps {
-            withEnv(["LAB_MODE=${params.MODE}"]) {
-                bat 'call .venv\Scripts\activate.bat && python -m factory_ci.ci'
+
+        stage('Checkout') {
+            steps {
+                checkout scm
             }
-        } }
+        }
+
+        stage('Environment') {
+            steps {
+                dir('module32') {
+                    bat 'py -3.12 -m venv .venv'
+
+                    bat '.venv\\Scripts\\python.exe -m pip install --upgrade pip'
+
+                    bat '.venv\\Scripts\\python.exe -m pip install -e ".[dev]"'
+                }
+            }
+        }
+
+        stage('Unit checks') {
+            steps {
+                dir('module32') {
+                    bat '.venv\\Scripts\\python.exe -m pytest -q'
+                }
+            }
+        }
+
+        stage('BDD performance gate') {
+            steps {
+                dir('module32') {
+                    withEnv(["LAB_MODE=${params.MODE}"]) {
+                        bat '.venv\\Scripts\\python.exe -m factory_ci.ci'
+                    }
+                }
+            }
+        }
     }
+
     post {
         always {
-            archiveArtifacts artifacts: 'results/**/*', allowEmptyArchive: true, fingerprint: true
-            junit testResults: 'results/junit/*.xml', allowEmptyResults: true
+            archiveArtifacts(
+                artifacts: 'module32/results/**/*',
+                allowEmptyArchive: true,
+                fingerprint: true
+            )
+
+            junit(
+                testResults: 'module32/results/junit/*.xml',
+                allowEmptyResults: true
+            )
         }
-        success { echo 'Performance gate PASSED' }
-        failure { echo 'Performance gate or infrastructure FAILED; inspect artifacts and console' }
-        aborted { echo 'Execution aborted; do not promote' }
+
+        success {
+            echo 'Performance gates PASSED'
+        }
+
+        failure {
+            echo 'Performance pipeline FAILED'
+        }
     }
 }
