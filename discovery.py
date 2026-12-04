@@ -1,14 +1,16 @@
 
-"""Discover reference traces from authenticated Elastic APM."""
+"""Discover APM traces using Elasticsearch Basic Authentication."""
 
 import argparse
 import json
 import os
 import re
 import time
+from getpass import getpass
 from pathlib import Path
 
 import requests
+from requests.auth import HTTPBasicAuth
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -17,73 +19,62 @@ CAT = json.loads(
     (ROOT / "config/api_contract.json").read_text()
 )
 
-# -----------------------------------------------
+# ==============================================
 # Elasticsearch configuration
-# -----------------------------------------------
+# ==============================================
 
-ES = os.getenv("ES_URL", "").rstrip("/")
+ES = os.getenv(
+    "ES_URL", "https://127.0.0.1:9200"
+).rstrip("/")
 
-ES_API_KEY = os.getenv("ES_API_KEY")
-ES_ACCESS_TOKEN = os.getenv("ES_ACCESS_TOKEN")
+ES_USERNAME = os.getenv("ES_USERNAME", "elastic")
+ES_PASSWORD = os.getenv("ES_PASSWORD")
+
 ES_CA_CERT = os.getenv("ES_CA_CERT")
 
 APM_INDEX = os.getenv("APM_INDEX", "traces-apm-*")
 APM_ENV = os.getenv("APM_ENV", "factory-lab")
-APM_LOOKBACK = os.getenv("APM_LOOKBACK", "now-30m")
 
 SESSION = requests.Session()
 
 
-# -----------------------------------------------
-# Authenticated Elasticsearch connection
-# -----------------------------------------------
+# ==============================================
+# Basic Authentication
+# ==============================================
 
 def configure_connection():
 
-    if not ES:
+    password = ES_PASSWORD or getpass(
+        "Elasticsearch password: "
+    )
+
+    if not ES.startswith("https://"):
         raise SystemExit(
-            "Set ES_URL to your Elasticsearch endpoint."
+            "Use HTTPS for Basic Authentication."
         )
+
+    SESSION.auth = HTTPBasicAuth(
+        ES_USERNAME,
+        password
+    )
 
     SESSION.headers.update({
         "Content-Type": "application/json",
         "Accept": "application/json"
     })
 
-    if ES_API_KEY:
-        SESSION.headers["Authorization"] = (
-            f"ApiKey {ES_API_KEY}"
-        )
-        auth_mode = "API Key"
+    SESSION.verify = ES_CA_CERT or True
 
-    elif ES_ACCESS_TOKEN:
-        SESSION.headers["Authorization"] = (
-            f"Bearer {ES_ACCESS_TOKEN}"
-        )
-        auth_mode = "Bearer Token"
-
-    else:
-        raise SystemExit(
-            "Set ES_API_KEY or ES_ACCESS_TOKEN."
-        )
-
-    # Keep TLS certificate validation enabled.
-    SESSION.verify = ES_CA_CERT if ES_CA_CERT else True
-
-    if not ES.startswith("https://"):
-        raise SystemExit(
-            "HTTPS is required for authenticated discovery."
-        )
-
-    print("Elasticsearch:", ES)
-    print("Authentication:", auth_mode)
-    print("APM index:", APM_INDEX)
-    print("APM environment:", APM_ENV)
+    print("Elasticsearch URL:", ES)
+    print("Username:", ES_USERNAME)
+    print("Authentication: Basic")
+    print("APM Index:", APM_INDEX)
+    print("APM Environment:", APM_ENV)
 
 
-# -----------------------------------------------
-# Elasticsearch request helper
-# -----------------------------------------------
+# ==============================================
+# Elasticsearch request handler
+# ==============================================
 
 def es_request(method, path, **kwargs):
 
@@ -97,65 +88,61 @@ def es_request(method, path, **kwargs):
 
     if response.status_code == 401:
         raise SystemExit(
-            "401 Unauthorized: Invalid or expired "
-            "API key/access token."
+            "401 Unauthorized: Check username/password"
         )
 
     if response.status_code == 403:
         raise SystemExit(
-            "403 Forbidden: Check APM index privileges."
+            "403 Forbidden: Check APM index permissions"
         )
 
     if 300 <= response.status_code < 400:
         raise SystemExit(
-            "Unexpected redirect. Check whether ES_URL "
-            "points to Kibana or a SAML login gateway."
+            "Unexpected redirect. Check Elasticsearch URL."
         )
 
     response.raise_for_status()
 
     try:
         return response.json()
+
     except ValueError:
         raise SystemExit(
-            "Expected Elasticsearch JSON response. "
-            "Verify the configured ES_URL."
+            "Invalid Elasticsearch JSON response"
         )
 
 
-# -----------------------------------------------
-# Verify authenticated connection
-# -----------------------------------------------
+# ==============================================
+# Verify Elasticsearch connection
+# ==============================================
 
 def verify_connection():
 
-    identity = es_request(
+    result = es_request(
         "GET",
         "/_security/_authenticate"
     )
 
-    print("Authenticated as:", identity.get("username"))
-    print("Authentication type:",
-          identity.get("authentication_type"))
+    print("Authentication successful")
+    print("Authenticated user:", result.get("username"))
+    print("Roles:", result.get("roles"))
 
     result = es_request(
         "POST",
         f"/{APM_INDEX}/_search",
         json={
             "size": 0,
-            "query": {
-                "match_all": {}
-            }
+            "query": {"match_all": {}}
         }
     )
 
-    print("APM index access successful.")
-    print("Matching documents:", result["hits"]["total"])
+    print("APM trace index accessible")
+    print("Documents:", result["hits"]["total"])
 
 
-# -----------------------------------------------
+# ==============================================
 # Search APM traces
-# -----------------------------------------------
+# ==============================================
 
 def search(filters, size=200, sort=None):
 
@@ -178,21 +165,18 @@ def search(filters, size=200, sort=None):
         json=body
     )
 
-    hits = result["hits"]["hits"]
+    if not sort and result["hits"]["total"]["value"] > size:
+        raise ValueError("Trace exceeds search size")
 
-    total = result["hits"]["total"]["value"]
-
-    if total > size and not sort:
-        raise ValueError(
-            f"Trace exceeds configured search size: {size}"
-        )
-
-    return [hit["_source"] for hit in hits]
+    return [
+        hit["_source"]
+        for hit in result["hits"]["hits"]
+    ]
 
 
-# -----------------------------------------------
-# Build service dependency topology
-# -----------------------------------------------
+# ==============================================
+# Discover and validate service dependencies
+# ==============================================
 
 def build(docs, trace):
 
@@ -222,7 +206,7 @@ def build(docs, trace):
             continue
 
         if d["trace"]["id"] != trace:
-            raise ValueError("Unexpected trace ID")
+            raise ValueError("Trace ID mismatch")
 
         cid = d.get("labels", {}).get(
             "correlation_id"
@@ -237,15 +221,20 @@ def build(docs, trace):
 
         parent = d.get("parent", {}).get("id")
 
-        upstream = spans.get(parent) or tx.get(parent)
+        upstream = (
+            spans.get(parent) or tx.get(parent)
+        )
 
         if upstream:
-            upstream_service = upstream["service"]["name"]
 
-            if upstream_service != name:
-                edges.add((upstream_service, name))
+            upstream_name = upstream["service"]["name"]
 
-    expected = set(zip(services, services[1:]))
+            if upstream_name != name:
+                edges.add((upstream_name, name))
+
+    expected = set(
+        zip(services, services[1:])
+    )
 
     actual_services = {
         d["service"]["name"]
@@ -272,41 +261,51 @@ def build(docs, trace):
 
     return {
         "traceId": trace,
+
         "sourceCorrelationId": next(iter(cids)),
+
         "services": services,
 
         "edges": [
-            list(edge)
-            for edge in zip(services, services[1:])
+            list(e)
+            for e in zip(services, services[1:])
         ],
 
         "entrypoint": CAT["entrypoint"],
+
         "method": CAT["method"],
+
         "quantity": CAT["payload"]["quantity"],
+
         "payload": CAT["payload"],
 
         "apis": [
             {
                 "id": i + 1,
-                "service": service,
-                "path": CAT["routes"][service],
+
+                "service": s,
+
+                "path": CAT["routes"][s],
+
                 "method": "POST",
+
                 "dependsOn": [i] if i else [],
+
                 "invokedBy": (
                     "locust" if i == 0
                     else "application"
                 )
             }
-            for i, service in enumerate(services)
+            for i, s in enumerate(services)
         ],
 
         "correlationStrategy": "fresh-per-journey"
     }
 
 
-# -----------------------------------------------
-# Generate executable performance contract
-# -----------------------------------------------
+# ==============================================
+# Generate executable journey
+# ==============================================
 
 def executable(contract, mode):
 
@@ -324,16 +323,21 @@ def executable(contract, mode):
             api["invokedBy"] = "locust"
 
             if api["dependsOn"]:
-                api["payloadFrom"] = api["dependsOn"][0]
+
+                api["payloadFrom"] = (
+                    api["dependsOn"][0]
+                )
+
             else:
+
                 api["payload"] = contract["payload"]
 
     return contract
 
 
-# -----------------------------------------------
-# Main discovery execution
-# -----------------------------------------------
+# ==============================================
+# Main
+# ==============================================
 
 def main():
 
@@ -342,11 +346,15 @@ def main():
     group = parser.add_mutually_exclusive_group()
 
     group.add_argument("--trace-id")
+
     group.add_argument("--correlation-id")
 
     parser.add_argument(
         "--mode",
-        choices=["end-to-end", "dependency-driven"],
+        choices=[
+            "end-to-end",
+            "dependency-driven"
+        ],
         default="end-to-end"
     )
 
@@ -363,7 +371,15 @@ def main():
         parser.error("Expected 32 hex characters")
 
     configure_connection()
-    verify_connection()
+
+    try:
+        verify_connection()
+
+    except requests.exceptions.SSLError as exc:
+        raise SystemExit(f"TLS error: {exc}")
+
+    except requests.RequestException as exc:
+        raise SystemExit(f"Connection failed: {exc}")
 
     if args.check_connection:
         return
@@ -373,23 +389,33 @@ def main():
         try:
 
             filters = [
-                {"term": {
-                    "service.name": CAT["entry_service"]
-                }},
-                {"term": {
-                    "processor.event": "transaction"
-                }},
-                {"term": {
-                    "event.outcome": "success"
-                }},
-                {"range": {
-                    "@timestamp": {
-                        "gte": APM_LOOKBACK
+                {
+                    "term": {
+                        "service.name": CAT["entry_service"]
                     }
-                }},
-                {"exists": {
-                    "field": "labels.correlation_id"
-                }}
+                },
+                {
+                    "term": {
+                        "processor.event": "transaction"
+                    }
+                },
+                {
+                    "term": {
+                        "event.outcome": "success"
+                    }
+                },
+                {
+                    "range": {
+                        "@timestamp": {
+                            "gte": "now-30m"
+                        }
+                    }
+                },
+                {
+                    "exists": {
+                        "field": "labels.correlation_id"
+                    }
+                }
             ]
 
             if APM_ENV:
@@ -400,6 +426,7 @@ def main():
                 })
 
             if args.correlation_id:
+
                 filters.append({
                     "term": {
                         "labels.correlation_id":
@@ -413,20 +440,18 @@ def main():
 
             else:
 
-                documents = search(
-                    filters,
-                    20,
-                    [{"@timestamp": "desc"}]
-                )
-
                 candidates = list(dict.fromkeys(
                     d["trace"]["id"]
-                    for d in documents
+                    for d in search(
+                        filters,
+                        20,
+                        [{"@timestamp": "desc"}]
+                    )
                 ))
 
             print(
                 f"Attempt {attempt + 1}: "
-                f"{len(candidates)} candidate traces"
+                f"{len(candidates)} traces found"
             )
 
             for trace in candidates:
@@ -442,9 +467,8 @@ def main():
 
                 except (ValueError, AssertionError) as exc:
 
-                    print(
-                        f"Skipping trace {trace}: {exc}"
-                    )
+                    print("Skipping trace:", trace)
+                    print("Reason:", exc)
 
                     continue
 
@@ -456,21 +480,28 @@ def main():
                 out = ROOT / "config/journey.json"
 
                 out.write_text(
-                    json.dumps(contract, indent=2)
+                    json.dumps(contract, indent=2),
+                    encoding="utf-8"
                 )
 
                 print(json.dumps(contract, indent=2))
+
                 print("Journey generated:", out)
 
                 return
 
         except requests.exceptions.SSLError as exc:
 
-            raise SystemExit(
-                f"TLS certificate validation failed: {exc}"
-            )
+            raise SystemExit(f"TLS error: {exc}")
 
         except requests.RequestException as exc:
+
+            if (
+                exc.response is not None
+                and 400 <= exc.response.status_code < 500
+                and exc.response.status_code != 429
+            ):
+                raise SystemExit(f"Search failed: {exc}")
 
             print("Waiting for APM:", exc)
 
@@ -478,10 +509,10 @@ def main():
 
     raise SystemExit(
         "No complete reference trace found. "
-        "Check APM ingestion, service names, "
-        "environment and correlation labels."
+        "Check APM ingestion and service dependencies."
     )
 
 
 if __name__ == "__main__":
     main()
+
