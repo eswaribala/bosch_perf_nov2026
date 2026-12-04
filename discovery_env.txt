@@ -1,9 +1,8 @@
-set "ES_URL=https://your-elasticsearch.company.com:9200"
-
-set "ES_API_KEY=YOUR_ENCODED_API_KEY"
-
-set "APM_ENV=factory-lab"
-
+set "ES_URL=https://localhost:9200"
+set "ES_USERNAME=elastic"
 set "APM_INDEX=traces-apm-*"
+set "APM_ENV=factory-lab"
+set "ES_CA_CERT=C:\elastic\certs\http_ca.crt"
 
-set "APM_LOOKBACK=now-30m"
+
+python scripts\apm_discovery.py --check-connection
