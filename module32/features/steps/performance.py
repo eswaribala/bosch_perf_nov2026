@@ -4,7 +4,7 @@ from factory_ci.runner import run
 import json
 @given('the factory API is healthy')
 def healthy(context):
-    with urlopen('http://127.0.0.1:8000/health', timeout=5) as response:
+    with urlopen('http://127.0.0.1:8010/health', timeout=5) as response:
         assert json.load(response)['status']=='UP'
 @when('the peak performance workload runs')
 def workload(context): context.report = run()
