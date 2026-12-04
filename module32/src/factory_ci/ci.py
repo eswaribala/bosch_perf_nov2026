@@ -11,7 +11,7 @@ def main():
             for _ in range(40):
                 if server.poll() is not None: raise RuntimeError('API process exited; inspect api.log')
                 try:
-                    with urllib.request.urlopen('http://127.0.0.1:8000/health',timeout=1) as response:
+                    with urllib.request.urlopen('http://127.0.0.1:8010/health',timeout=1) as response:
                         if response.status==200: break
                 except OSError: time.sleep(.5)
             else: raise RuntimeError('API readiness timeout')
