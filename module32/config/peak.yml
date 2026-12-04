@@ -1,8 +1,8 @@
 execution:
   - executor: locust
-    concurrency: 60
+    concurrency: 125
     ramp-up: 10s
-    hold-for: 30s
+    hold-for: 60s
     scenario: factory
 scenarios:
   factory:
