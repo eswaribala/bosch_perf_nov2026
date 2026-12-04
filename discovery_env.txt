@@ -1,0 +1,9 @@
+set "ES_URL=https://your-elasticsearch.company.com:9200"
+
+set "ES_API_KEY=YOUR_ENCODED_API_KEY"
+
+set "APM_ENV=factory-lab"
+
+set "APM_INDEX=traces-apm-*"
+
+set "APM_LOOKBACK=now-30m"
